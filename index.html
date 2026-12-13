@@ -177,46 +177,7 @@ button{
   background:#334155;
   color:white;
 }
-  .cards .card:nth-child(1){
-  background:#15803d;
-  color:white;
-}
 
-.cards .card:nth-child(2){
-  background:#1d4ed8;
-  color:white;
-}
-
-.cards .card:nth-child(3){
-  background:#c2410c;
-  color:white;
-}
-
-.cards .card:nth-child(4){
-  background:#7e22ce;
-  color:white;
-}
-
-.cards .card:nth-child(5){
-  background:#166534;
-  color:white;
-}
-
-.cards .card:nth-child(6){
-  background:#b91c1c;
-  color:white;
-}
-
-.cards .card:nth-child(7){
-  background:#0e7490;
-  color:white;
-}
-
-.cards .card:nth-child(8){
-  background:#334155;
-  color:white;
-}
-  
 /* PANELS */
 .panel{
   background:white;
@@ -542,10 +503,6 @@ th{
   .card-value{
     font-size:20px;
   }
-  .cards .card .card-title,
-.cards .card small{
-  color:white;
-}
 
   .form-grid{
     grid-template-columns:1fr;
@@ -560,113 +517,11 @@ th{
   }
 }
 </style>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 </head>
 
 <body>
-<!-- LOGIN SCREEN -->
-<div id="loginScreen" style="
-  position:fixed;
-  inset:0;
-  background:#f1f5f9;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  z-index:99999;
-  direction:rtl;
-">
-  <div style="
-    width:100%;
-    max-width:400px;
-    background:white;
-    padding:30px;
-    border-radius:20px;
-    box-shadow:0 10px 35px rgba(0,0,0,.12);
-  ">
-
-    <div style="text-align:center;margin-bottom:25px;">
-      <h1 style="margin:0;color:#1d4ed8;">
-        Makkaoui
-      </h1>
-
-      <p style="margin:5px 0 0;color:#64748b;">
-        Management
-      </p>
-    </div>
-
-    <form id="loginForm">
-
-      <div style="margin-bottom:15px;">
-        <label>البريد الإلكتروني</label>
-
-        <input
-          type="email"
-          id="loginEmail"
-          required
-          placeholder="example@email.com"
-          style="
-            width:100%;
-            box-sizing:border-box;
-            padding:12px;
-            margin-top:7px;
-            border:1px solid #cbd5e1;
-            border-radius:10px;
-          "
-        >
-      </div>
-
-      <div style="margin-bottom:15px;">
-        <label>كلمة السر</label>
-
-        <input
-          type="password"
-          id="loginPassword"
-          required
-          placeholder="••••••••"
-          style="
-            width:100%;
-            box-sizing:border-box;
-            padding:12px;
-            margin-top:7px;
-            border:1px solid #cbd5e1;
-            border-radius:10px;
-          "
-        >
-      </div>
-
-      <p
-        id="loginError"
-        style="
-          display:none;
-          color:#dc2626;
-          background:#fee2e2;
-          padding:10px;
-          border-radius:8px;
-          margin:10px 0;
-        "
-      ></p>
-
-      <button
-        type="submit"
-        style="
-          width:100%;
-          padding:13px;
-          border:0;
-          border-radius:10px;
-          background:#1d4ed8;
-          color:white;
-          font-size:16px;
-          cursor:pointer;
-        "
-      >
-        دخول
-      </button>
-
-    </form>
-
-  </div>
-</div>
-<div class="app" style="display:none;">
+<div class="app">
 
 <!-- SIDEBAR -->
 <aside class="sidebar" id="sidebar">
@@ -1647,12 +1502,30 @@ function blank(){
   };
 }
 
+function normalizeDB(data){
+
+  const src = (data && typeof data === 'object') ? data : {};
+  const out = Object.assign(blank(), src);
+
+  ['products','sales','expenses','customers','suppliers','payments']
+    .forEach(key => {
+      if(!Array.isArray(out[key])) out[key] = [];
+    });
+
+  out.settings = Object.assign(
+    blank().settings,
+    src.settings || {}
+  );
+
+  return out;
+}
+
 function loadDB(){
   try{
     const saved=JSON.parse(
       localStorage.getItem(KEY) || '{}'
     );
-    return Object.assign(blank(),saved);
+    return normalizeDB(saved);
   }catch(error){
     console.error('Local database error:',error);
     return blank();
@@ -1660,6 +1533,9 @@ function loadDB(){
 }
 
 let db=loadDB();
+
+/* true فقط من بعد ما تتحمل البيانات من السحابة بنجاح */
+let cloudReady=false;
 
 /* =========================================================
    HELPERS
@@ -1677,7 +1553,23 @@ function money(value){
 }
 
 function number(value){
-  return Number(value || 0);
+  if(typeof value === 'number'){
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  const clean = String(value ?? '')
+    .trim()
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\s/g, '')
+    .replace(',', '.');
+
+  const n = Number(clean);
+
+  return Number.isFinite(n) ? n : 0;
+}
+
+function round2(value){
+  return Math.round((number(value) + Number.EPSILON) * 100) / 100;
 }
 
 function dateNow(){
@@ -1718,6 +1610,16 @@ async function saveDB(){
   renderAll();
 
   if(!supabaseClient){
+    return;
+  }
+
+  /*
+    ما نرفعوش البيانات للسحابة حتى تتحمل أول مرة،
+    باش ما نمسحوش البيانات ديال السحابة ببيانات محلية قديمة/فارغة.
+  */
+  if(!cloudReady){
+    console.warn('Cloud not loaded yet: saved locally only.');
+    toast('تحفظات محلياً فقط — السحابة ما تحملاتش بعد');
     return;
   }
 
@@ -1768,15 +1670,9 @@ async function loadCloudDB(showMessage=false){
 
       const cloudData = data.data || {};
 
-      db = Object.assign(
-        blank(),
-        cloudData
-      );
+      db = normalizeDB(cloudData);
 
-      db.settings = Object.assign(
-        blank().settings,
-        cloudData.settings || {}
-      );
+      cloudReady = true;
 
       localStorage.setItem(
         KEY,
@@ -1806,6 +1702,8 @@ async function loadCloudDB(showMessage=false){
         });
 
     if(insertError) throw insertError;
+
+    cloudReady = true;
 
     if(showMessage)
       toast('تم إنشاء قاعدة البيانات السحابية ☁️');
@@ -1879,6 +1777,10 @@ function showPage(page,button){
     'pageTitle'
   ).textContent =
     titles[page] || 'Makkaoui Management';
+
+  document
+    .getElementById('sidebar')
+    ?.classList.remove('open');
 
 
   renderAll();
@@ -1983,7 +1885,8 @@ function getDashboardRange(){
 
 function dateInRange(value,start,end){
   if(!value) return false;
-  const d = String(value).slice(0,10);
+  const d = localDateString(value);
+  if(!d) return false;
   if(start && d < start) return false;
   if(end && d > end) return false;
   return true;
@@ -2031,7 +1934,7 @@ function calculateStats(range=null){
 
   const gross = sales - cost;
   const net = gross - expenses;
-  const debt = sales - paid;
+  const debt = round2(sales - paid);
 
   let stockValue = 0;
   db.products.forEach(p => {
@@ -2059,6 +1962,8 @@ function renderDashboard(){
       label.textContent = `من ${range.start} إلى ${range.end}`;
     }else if(range.start){
       label.textContent = `ابتداءً من ${range.start}`;
+    }else if(range.end){
+      label.textContent = `حتى ${range.end}`;
     }
   }
 
@@ -2082,7 +1987,7 @@ function renderDashboard(){
   }
 
   tbody.innerHTML = sales.map(sale=>{
-    const remaining = number(sale.total)-number(sale.paid);
+    const remaining = round2(number(sale.total) - number(sale.paid));
     return `
       <tr>
         <td>${formatDate(sale.date)}</td>
@@ -2452,10 +2357,7 @@ function renderSales(){
           );
 
 
-        const remaining =
-          number(sale.total)
-          -
-          number(sale.paid);
+        const remaining = round2(number(sale.total) - number(sale.paid));
 
 
         return `
@@ -2726,7 +2628,7 @@ function renderCustomers(){
           );
 
         const debt =
-          total - paid;
+          round2(total - paid);
 
         return `
         <tr>
@@ -2841,14 +2743,14 @@ function renderCustomers(){
   }
 
   const payment =
-    number(value);
+    round2(number(value));
 
   if(payment <= 0){
     toast('دخل مبلغ صحيح');
     return;
   }
 
-  if(payment > debt){
+  if(payment > round2(debt)){
     toast(`المبلغ أكبر من الدين. الدين الحالي: ${money(debt)}`);
     return;
   }
@@ -2873,11 +2775,10 @@ function renderCustomers(){
       );
 
     sale.paid =
-      number(sale.paid) +
-      amount;
+      round2(number(sale.paid) + amount);
 
-    remaining -=
-      amount;
+    remaining =
+      round2(remaining - amount);
   }
 
   await saveDB();
@@ -3155,77 +3056,8 @@ function renderSettings(){
       db.settings.capital ?? 0;
   }
 
-
-  // زر تسجيل الخروج
-  let logoutBtn =
-    document.getElementById('logoutBtn');
-
-  if(!logoutBtn){
-
-    logoutBtn =
-      document.createElement('button');
-
-    logoutBtn.id = 'logoutBtn';
-
-    logoutBtn.type = 'button';
-
-    logoutBtn.textContent =
-      '🚪 تسجيل الخروج';
-
-    logoutBtn.style.cssText = `
-      width:100%;
-      margin-top:20px;
-      padding:13px;
-      border:0;
-      border-radius:10px;
-      background:#dc2626;
-      color:white;
-      font-size:16px;
-      font-weight:bold;
-      cursor:pointer;
-    `;
-
-    logoutBtn.onclick =
-      logoutUser;
-
-    const settingsPage =
-      document.getElementById('settings');
-
-    if(settingsPage){
-      settingsPage.appendChild(logoutBtn);
-    }
-
-  }
-
 }
 
-// تسجيل الخروج من الحساب
-async function logoutUser(){
-
-  if(!supabaseClient) return;
-
-  const confirmed = confirm(
-    'واش متأكد بغيتي تسجل الخروج؟'
-  );
-
-  if(!confirmed) return;
-
-  const { error } =
-    await supabaseClient.auth.signOut();
-
-  if(error){
-
-    alert(
-      'وقع مشكل أثناء تسجيل الخروج'
-    );
-
-    console.error(error);
-
-    return;
-  }
-
-  checkLogin();
-}
 /* =========================================================
    RENDER ALL
 ========================================================= */
@@ -3246,6 +3078,8 @@ function ensureCategoryOptions(){
     'أخرى'
   ];
 
+  const current = select.value;
+
   select.innerHTML = categories
     .map(category =>
       `<option value="${category}">
@@ -3254,11 +3088,16 @@ function ensureCategoryOptions(){
     )
     .join('');
 
+  if(categories.includes(current)){
+    select.value = current;
+  }
+
 }
 function renderSalesChart(){
 
   const canvas = document.getElementById('salesChart');
   if(!canvas) return;
+  if(typeof Chart === 'undefined') return;
 
   const range = getDashboardRange();
   const sales = db.sales.filter(s => dateInRange(s.date,range.start,range.end));
@@ -3266,7 +3105,7 @@ function renderSalesChart(){
 
   sales.forEach(sale => {
     if(!sale.date) return;
-    const date = String(sale.date).slice(0,10);
+    const date = localDateString(sale.date);
     if(!date) return;
     grouped[date] = (grouped[date] || 0) + number(sale.total);
   });
@@ -3309,119 +3148,13 @@ function renderSalesChart(){
 // LOGIN / AUTHENTICATION
 // ===============================
 
-async function checkLogin(){
-
-  if(!supabaseClient){
-    console.error('Supabase غير مهيأ');
-    return;
-  }
-
-  const {
-    data: { session }
-  } = await supabaseClient.auth.getSession();
-
-  const loginScreen =
-    document.getElementById('loginScreen');
-
-  const app =
-    document.querySelector('.app');
-
-  if(session){
-
-    if(loginScreen){
-      loginScreen.style.display = 'none';
-    }
-
-    if(app){
-      app.style.display = '';
-    }
-
-    await loadCloudDB(false);
-    renderAll();
-
-  }else{
-
-    if(loginScreen){
-      loginScreen.style.display = 'flex';
-    }
-
-    if(app){
-      app.style.display = 'none';
-    }
-
-  }
+async function startApp(){
+  await loadCloudDB(false);
+  renderAll();
 }
 
+document.addEventListener('DOMContentLoaded', startApp);
 
-async function loginUser(){
-
-  const email =
-    document.getElementById('loginEmail').value.trim();
-
-  const password =
-    document.getElementById('loginPassword').value;
-
-  const errorBox =
-    document.getElementById('loginError');
-
-  errorBox.style.display = 'none';
-
-  const {
-    error
-  } = await supabaseClient.auth.signInWithPassword({
-    email: email,
-    password: password
-  });
-
-  if(error){
-
-    errorBox.textContent =
-      'البريد الإلكتروني أو كلمة السر غير صحيحة';
-
-    errorBox.style.display = 'block';
-
-    return;
-  }
-
-  await checkLogin();
-}
-
-
-document.addEventListener('DOMContentLoaded', () => {
-
-  const loginForm =
-    document.getElementById('loginForm');
-
-  if(loginForm){
-
-    loginForm.addEventListener(
-      'submit',
-      function(event){
-
-        event.preventDefault();
-
-        loginUser();
-
-      }
-    );
-
-  }
-
-  if(supabaseClient){
-
-    supabaseClient.auth.onAuthStateChange(
-      function(){
-
-        checkLogin();
-
-      }
-    )
-
-    checkLogin();
-
-  }
-
-});
 function renderAll(){
 
   ensureCategoryOptions();
@@ -3673,12 +3406,7 @@ document
         );
 
 
-      const paid =
-        number(
-          document.getElementById(
-            'salePaid'
-          ).value
-        );
+      let paid = round2(number(document.getElementById('salePaid').value));
 
 
       if(qty<=0){
@@ -3714,10 +3442,16 @@ document
       }
 
 
-      const total =
-        qty *
-        price;
+      const total = round2(qty * price);
 
+
+      const paymentMethod =
+        document.getElementById('salePaymentMethod').value;
+
+      /* إلا ما كانش "دين" و ما تكتبش المبلغ، نعتبرو الزبون خلص كلشي */
+      if(paymentMethod !== 'credit' && paid === 0){
+        paid = total;
+      }
 
       if(paid>total){
 
@@ -3734,6 +3468,17 @@ document
         document.getElementById(
           'saleCustomer'
         ).value.trim();
+
+      /* الدين خاصو اسم زبون، وإلا ما نقدروش نتبعوه */
+      if(!customerName && round2(total - paid) > 0){
+
+        toast(
+          'دخل اسم الزبون باش نسجلو الدين'
+        );
+
+        return;
+
+      }
 
 
       let customerId = null;
@@ -3811,10 +3556,7 @@ document
 
         paid,
 
-        paymentMethod:
-          document.getElementById(
-            'salePaymentMethod'
-          ).value,
+        paymentMethod,
 
         notes:
           document.getElementById(
@@ -4177,6 +3919,15 @@ function importBackup(event){
   if(!file)
     return;
 
+  if(
+    !confirm(
+      'هاد العملية غادي تعوض جميع البيانات الحالية. واش بغيتي تكمل؟'
+    )
+  ){
+    event.target.value = '';
+    return;
+  }
+
 
   const reader =
     new FileReader();
@@ -4193,11 +3944,16 @@ function importBackup(event){
           );
 
 
-        db =
-          Object.assign(
-            blank(),
-            imported
-          );
+        if(
+          !imported ||
+          typeof imported !== 'object' ||
+          !Array.isArray(imported.products) ||
+          !Array.isArray(imported.sales)
+        ){
+          throw new Error('Invalid backup file');
+        }
+
+        db = normalizeDB(imported);
 
 
         await saveDB();
@@ -4225,6 +3981,9 @@ function importBackup(event){
 
 
   reader.readAsText(file);
+
+  /* باش نقدرو نختارو نفس الملف مرة أخرى */
+  event.target.value = '';
 
 }
 
