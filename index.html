@@ -177,7 +177,46 @@ button{
   background:#334155;
   color:white;
 }
+  .cards .card:nth-child(1){
+  background:#15803d;
+  color:white;
+}
 
+.cards .card:nth-child(2){
+  background:#1d4ed8;
+  color:white;
+}
+
+.cards .card:nth-child(3){
+  background:#c2410c;
+  color:white;
+}
+
+.cards .card:nth-child(4){
+  background:#7e22ce;
+  color:white;
+}
+
+.cards .card:nth-child(5){
+  background:#166534;
+  color:white;
+}
+
+.cards .card:nth-child(6){
+  background:#b91c1c;
+  color:white;
+}
+
+.cards .card:nth-child(7){
+  background:#0e7490;
+  color:white;
+}
+
+.cards .card:nth-child(8){
+  background:#334155;
+  color:white;
+}
+  
 /* PANELS */
 .panel{
   background:white;
@@ -503,6 +542,10 @@ th{
   .card-value{
     font-size:20px;
   }
+  .cards .card .card-title,
+.cards .card small{
+  color:white;
+}
 
   .form-grid{
     grid-template-columns:1fr;
@@ -517,7 +560,7 @@ th{
   }
 }
 </style>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
@@ -1502,30 +1545,12 @@ function blank(){
   };
 }
 
-function normalizeDB(data){
-
-  const src = (data && typeof data === 'object') ? data : {};
-  const out = Object.assign(blank(), src);
-
-  ['products','sales','expenses','customers','suppliers','payments']
-    .forEach(key => {
-      if(!Array.isArray(out[key])) out[key] = [];
-    });
-
-  out.settings = Object.assign(
-    blank().settings,
-    src.settings || {}
-  );
-
-  return out;
-}
-
 function loadDB(){
   try{
     const saved=JSON.parse(
       localStorage.getItem(KEY) || '{}'
     );
-    return normalizeDB(saved);
+    return Object.assign(blank(),saved);
   }catch(error){
     console.error('Local database error:',error);
     return blank();
@@ -1533,9 +1558,6 @@ function loadDB(){
 }
 
 let db=loadDB();
-
-/* true فقط من بعد ما تتحمل البيانات من السحابة بنجاح */
-let cloudReady=false;
 
 /* =========================================================
    HELPERS
@@ -1553,23 +1575,7 @@ function money(value){
 }
 
 function number(value){
-  if(typeof value === 'number'){
-    return Number.isFinite(value) ? value : 0;
-  }
-
-  const clean = String(value ?? '')
-    .trim()
-    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
-    .replace(/\s/g, '')
-    .replace(',', '.');
-
-  const n = Number(clean);
-
-  return Number.isFinite(n) ? n : 0;
-}
-
-function round2(value){
-  return Math.round((number(value) + Number.EPSILON) * 100) / 100;
+  return Number(value || 0);
 }
 
 function dateNow(){
@@ -1610,16 +1616,6 @@ async function saveDB(){
   renderAll();
 
   if(!supabaseClient){
-    return;
-  }
-
-  /*
-    ما نرفعوش البيانات للسحابة حتى تتحمل أول مرة،
-    باش ما نمسحوش البيانات ديال السحابة ببيانات محلية قديمة/فارغة.
-  */
-  if(!cloudReady){
-    console.warn('Cloud not loaded yet: saved locally only.');
-    toast('تحفظات محلياً فقط — السحابة ما تحملاتش بعد');
     return;
   }
 
@@ -1670,9 +1666,15 @@ async function loadCloudDB(showMessage=false){
 
       const cloudData = data.data || {};
 
-      db = normalizeDB(cloudData);
+      db = Object.assign(
+        blank(),
+        cloudData
+      );
 
-      cloudReady = true;
+      db.settings = Object.assign(
+        blank().settings,
+        cloudData.settings || {}
+      );
 
       localStorage.setItem(
         KEY,
@@ -1702,8 +1704,6 @@ async function loadCloudDB(showMessage=false){
         });
 
     if(insertError) throw insertError;
-
-    cloudReady = true;
 
     if(showMessage)
       toast('تم إنشاء قاعدة البيانات السحابية ☁️');
@@ -1777,10 +1777,6 @@ function showPage(page,button){
     'pageTitle'
   ).textContent =
     titles[page] || 'Makkaoui Management';
-
-  document
-    .getElementById('sidebar')
-    ?.classList.remove('open');
 
 
   renderAll();
@@ -1885,8 +1881,7 @@ function getDashboardRange(){
 
 function dateInRange(value,start,end){
   if(!value) return false;
-  const d = localDateString(value);
-  if(!d) return false;
+  const d = String(value).slice(0,10);
   if(start && d < start) return false;
   if(end && d > end) return false;
   return true;
@@ -1934,7 +1929,7 @@ function calculateStats(range=null){
 
   const gross = sales - cost;
   const net = gross - expenses;
-  const debt = round2(sales - paid);
+  const debt = sales - paid;
 
   let stockValue = 0;
   db.products.forEach(p => {
@@ -1962,8 +1957,6 @@ function renderDashboard(){
       label.textContent = `من ${range.start} إلى ${range.end}`;
     }else if(range.start){
       label.textContent = `ابتداءً من ${range.start}`;
-    }else if(range.end){
-      label.textContent = `حتى ${range.end}`;
     }
   }
 
@@ -1987,7 +1980,7 @@ function renderDashboard(){
   }
 
   tbody.innerHTML = sales.map(sale=>{
-    const remaining = round2(number(sale.total) - number(sale.paid));
+    const remaining = number(sale.total)-number(sale.paid);
     return `
       <tr>
         <td>${formatDate(sale.date)}</td>
@@ -2357,7 +2350,10 @@ function renderSales(){
           );
 
 
-        const remaining = round2(number(sale.total) - number(sale.paid));
+        const remaining =
+          number(sale.total)
+          -
+          number(sale.paid);
 
 
         return `
@@ -2628,7 +2624,7 @@ function renderCustomers(){
           );
 
         const debt =
-          round2(total - paid);
+          total - paid;
 
         return `
         <tr>
@@ -2743,14 +2739,14 @@ function renderCustomers(){
   }
 
   const payment =
-    round2(number(value));
+    number(value);
 
   if(payment <= 0){
     toast('دخل مبلغ صحيح');
     return;
   }
 
-  if(payment > round2(debt)){
+  if(payment > debt){
     toast(`المبلغ أكبر من الدين. الدين الحالي: ${money(debt)}`);
     return;
   }
@@ -2775,10 +2771,11 @@ function renderCustomers(){
       );
 
     sale.paid =
-      round2(number(sale.paid) + amount);
+      number(sale.paid) +
+      amount;
 
-    remaining =
-      round2(remaining - amount);
+    remaining -=
+      amount;
   }
 
   await saveDB();
@@ -3055,9 +3052,7 @@ function renderSettings(){
     capitalInput.value =
       db.settings.capital ?? 0;
   }
-
 }
-
 /* =========================================================
    RENDER ALL
 ========================================================= */
@@ -3078,8 +3073,6 @@ function ensureCategoryOptions(){
     'أخرى'
   ];
 
-  const current = select.value;
-
   select.innerHTML = categories
     .map(category =>
       `<option value="${category}">
@@ -3088,16 +3081,11 @@ function ensureCategoryOptions(){
     )
     .join('');
 
-  if(categories.includes(current)){
-    select.value = current;
-  }
-
 }
 function renderSalesChart(){
 
   const canvas = document.getElementById('salesChart');
   if(!canvas) return;
-  if(typeof Chart === 'undefined') return;
 
   const range = getDashboardRange();
   const sales = db.sales.filter(s => dateInRange(s.date,range.start,range.end));
@@ -3105,7 +3093,7 @@ function renderSalesChart(){
 
   sales.forEach(sale => {
     if(!sale.date) return;
-    const date = localDateString(sale.date);
+    const date = String(sale.date).slice(0,10);
     if(!date) return;
     grouped[date] = (grouped[date] || 0) + number(sale.total);
   });
@@ -3145,15 +3133,16 @@ function renderSalesChart(){
 }
 
 // ===============================
-// LOGIN / AUTHENTICATION
+// APP INITIALIZATION (WITHOUT LOGIN)
 // ===============================
 
-async function startApp(){
+document.addEventListener('DOMContentLoaded', async () => {
+  // التطبيق يفتح مباشرة بدون صفحة تسجيل الدخول.
+  // يتم تحميل البيانات من Supabase باستعمال صلاحيات anon المفعّلة في قاعدة البيانات.
+  renderAll();
   await loadCloudDB(false);
   renderAll();
-}
-
-document.addEventListener('DOMContentLoaded', startApp);
+});
 
 function renderAll(){
 
@@ -3406,7 +3395,12 @@ document
         );
 
 
-      let paid = round2(number(document.getElementById('salePaid').value));
+      const paid =
+        number(
+          document.getElementById(
+            'salePaid'
+          ).value
+        );
 
 
       if(qty<=0){
@@ -3442,16 +3436,10 @@ document
       }
 
 
-      const total = round2(qty * price);
+      const total =
+        qty *
+        price;
 
-
-      const paymentMethod =
-        document.getElementById('salePaymentMethod').value;
-
-      /* إلا ما كانش "دين" و ما تكتبش المبلغ، نعتبرو الزبون خلص كلشي */
-      if(paymentMethod !== 'credit' && paid === 0){
-        paid = total;
-      }
 
       if(paid>total){
 
@@ -3468,17 +3456,6 @@ document
         document.getElementById(
           'saleCustomer'
         ).value.trim();
-
-      /* الدين خاصو اسم زبون، وإلا ما نقدروش نتبعوه */
-      if(!customerName && round2(total - paid) > 0){
-
-        toast(
-          'دخل اسم الزبون باش نسجلو الدين'
-        );
-
-        return;
-
-      }
 
 
       let customerId = null;
@@ -3556,7 +3533,10 @@ document
 
         paid,
 
-        paymentMethod,
+        paymentMethod:
+          document.getElementById(
+            'salePaymentMethod'
+          ).value,
 
         notes:
           document.getElementById(
@@ -3919,15 +3899,6 @@ function importBackup(event){
   if(!file)
     return;
 
-  if(
-    !confirm(
-      'هاد العملية غادي تعوض جميع البيانات الحالية. واش بغيتي تكمل؟'
-    )
-  ){
-    event.target.value = '';
-    return;
-  }
-
 
   const reader =
     new FileReader();
@@ -3944,16 +3915,11 @@ function importBackup(event){
           );
 
 
-        if(
-          !imported ||
-          typeof imported !== 'object' ||
-          !Array.isArray(imported.products) ||
-          !Array.isArray(imported.sales)
-        ){
-          throw new Error('Invalid backup file');
-        }
-
-        db = normalizeDB(imported);
+        db =
+          Object.assign(
+            blank(),
+            imported
+          );
 
 
         await saveDB();
@@ -3982,23 +3948,12 @@ function importBackup(event){
 
   reader.readAsText(file);
 
-  /* باش نقدرو نختارو نفس الملف مرة أخرى */
-  event.target.value = '';
-
 }
 
 
 /* =========================================================
    INITIALIZE
 ========================================================= */
-
-renderAll();
-
-
-/*
-  Cloud data is loaded after successful authentication
-  inside checkLogin().
-*/
 
 </script>
 
